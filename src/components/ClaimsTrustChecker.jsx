@@ -104,10 +104,12 @@ export default function ClaimsTrustChecker({ service = aiTrustAdapter }) {
         <div className="pp-report">
           <h3>Consistency report</h3>
           <p className="pp-warning">{report.disclaimer}</p>
+          {report.ocrWarning && <p className="pp-notice" role="status">{report.ocrWarning}</p>}
           <div className="pp-report-summary">
-            <span>Matching: {report.fields.filter((row) => row.status === 'matching').length}</span>
-            <span>Mismatching: {report.fields.filter((row) => row.status === 'mismatching').length}</span>
-            <span>Missing: {report.fields.filter((row) => row.status === 'missing').length}</span>
+            <span>MATCH: {report.matchingFields?.length ?? report.fields.filter((row) => row.status === 'MATCH').length}</span>
+            <span>MISMATCH: {report.mismatchingFields?.length ?? report.fields.filter((row) => row.status === 'MISMATCH').length}</span>
+            <span>NOT FOUND: {report.missingFields?.length ?? report.fields.filter((row) => row.status === 'NOT FOUND').length}</span>
+            <span>NEEDS MANUAL REVIEW: {report.manualReviewFields?.length ?? report.fields.filter((row) => row.status === 'NEEDS MANUAL REVIEW').length}</span>
           </div>
           <div className="pp-table-wrap">
             <table>
@@ -122,7 +124,11 @@ export default function ClaimsTrustChecker({ service = aiTrustAdapter }) {
                     <th scope="row">{row.field}</th>
                     <td>{row.enteredValue || '—'}</td>
                     <td>{row.extractedValue || 'Not found'}</td>
-                    <td><span className={`pp-result pp-result-${row.status}`}>{row.status}</span></td>
+                    <td>
+                      <span className={`pp-result pp-result-${String(row.status).toLowerCase().replace(/\s+/g, '-')}`}>
+                        {row.status}
+                      </span>
+                    </td>
                     <td>{row.page ?? '—'}</td>
                     <td>{row.nextAction}</td>
                   </tr>

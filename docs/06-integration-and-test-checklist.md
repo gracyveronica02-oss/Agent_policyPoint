@@ -2,15 +2,17 @@
 
 ## Merge into PolicyPoint Advisor
 
-The reference frontend is React 18 + Vite + Tailwind and currently calls `aiTrustAdapter.askPlanChatbot` from `PlanChatbotDrawer`. Keep that public call shape; replace the service implementation with this module's `src/services/aiTrustServiceAdapter.js` and resolve its imports when cherry-picking.
+The reference frontend (`anumalastettyakshaya/PolicyPoint`, `feature/frontend-journey` / `main`) is React 18 + Vite + Tailwind and currently calls `aiTrustAdapter.askPlanChatbot` from `PlanChatbotDrawer` and `aiTrustAdapter.runClaimsTrustCheck(formData)` from `ClaimsTrustTestPage`. Keep those public call shapes; replace `src/services/aiTrustServiceAdapter.js` with this module's implementation (which supports both `{ fields, file, onProgress }` and `FormData` locally without needing a `/api/claims-check/verify` backend route) and resolve its imports when cherry-picking.
 
-Render `PlanAwareAssistant` where `PlanChatbotDrawer` is currently mounted. Pass the selected product ID/name, current calculation result, `isOpen`, and `onClose` from the existing journey context. The component remains self-contained and does not change routes or global state.
+Render `PlanAwareAssistant` where `PlanChatbotDrawer` is currently mounted (or keep `PlanChatbotDrawer` wired to the updated `aiTrustAdapter`). Pass `selectedProduct?.productId`, `selectedProduct?.productName`, `calculationResult` (or combined Member C `{ calculation, recommendations }` context), `explanationMode`, `isOpen`, and `onClose` from `JourneyContext`.
 
-Replace the placeholder `/claims-check` page with `ClaimsTrustChecker` or render it inside the existing page shell. Its file handling is browser-local and does not use Member A's storage or upload APIs.
+On `/claims-check`, `ClaimsTrustChecker` (or Member B's `ClaimsTrustTestPage` calling `aiTrustAdapter.runClaimsTrustCheck(formData)`) runs PDF/image OCR locally in the browser and renders `MATCH`, `MISMATCH`, `NOT FOUND`, and `NEEDS MANUAL REVIEW` rows. If the user opts to save the checked policy record, integrate Member A's `storageService.uploadPrivatePolicyDocument` / `saveDocumentRecordConsent` (`policy-documents-private`, 5 MB limit) behind explicit consent.
 
-Mount the Express route from `src/server/aiChatRoute.js` at `POST /api/ai/chat`. Keep `GEMINI_API_KEY` on the server. The route returns the current frontend contract and falls back without Gemini.
+Mount the Express route from `src/server/aiChatRoute.js` at `POST /api/ai/chat` (and `GET /api/ai/status`) inside Member A's `server/index.js`. Keep `GEMINI_API_KEY` on the server. The route returns the current frontend contract and falls back without Gemini.
 
 The standalone Vite entry in this repository is a small integration preview, not a replacement for the main PolicyPoint app. Copy only the Member D modules and update project imports when merging.
+
+For the standalone preview, `npm run dev` launches the local Express API and Vite together. Configure `GEMINI_API_KEY` in a local `.env` or deployment server secret; never use a `VITE_*` key. The UI shows whether Gemini is available or the local source-grounded path is active.
 
 ## Automated tests
 
@@ -29,12 +31,12 @@ npm run build
 - [ ] Ask whether a claim will be approved; confirm the assistant declines to predict an outcome.
 - [ ] Test a question unrelated to supplied sources; confirm an explicit unsupported-answer response.
 - [ ] Run without `GEMINI_API_KEY`; confirm deterministic chat still answers.
-- [ ] Simulate a Gemini/API failure; confirm fallback mode and visible notice.
+- [ ] Simulate an assistant-server failure; confirm the local answer uses sample sources and a plain-language notice.
 - [ ] Allow microphone access after pressing its button, dictate a sample-only question, edit the transcript, then send it.
 - [ ] Deny microphone access or use a browser without recognition; confirm text input still works.
 - [ ] Enable spoken replies, confirm a response is read aloud, then test mute and stop controls.
-- [ ] Run OCR on a fictional image and a fictional text/scanned PDF; check page numbers and extracted fields.
-- [ ] Compare matching, mismatching, and missing values; verify next actions and the no-claim-decision disclaimer.
+- [ ] Run OCR on a fictional image and a fictional text/scanned PDF; check page numbers, OCR confidence warnings, and extracted fields.
+- [ ] Compare `MATCH`, `MISMATCH`, `NOT FOUND`, and `NEEDS MANUAL REVIEW` values; verify next actions and the no-claim-decision disclaimer.
 - [ ] Inspect browser network requests to confirm policy files are never uploaded; do not use speech input if the browser's speech-recognition privacy terms are not acceptable.
 - [ ] Confirm no conversation, audio, or selected document is written to persistent storage.
 

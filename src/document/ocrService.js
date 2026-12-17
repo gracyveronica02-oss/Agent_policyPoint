@@ -3,17 +3,9 @@ import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import tesseractWorkerUrl from 'tesseract.js/dist/worker.min.js?url';
 import tesseractCoreUrl from 'tesseract.js-core/tesseract-core-simd.wasm.js?url';
-
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_PDF_PAGES = 10;
+import { MAX_PDF_PAGES, validateDocumentFile } from './fileValidation.js';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
-function isSupportedFile(file) {
-  return file.type === 'application/pdf'
-    || ['image/png', 'image/jpeg'].includes(file.type)
-    || /\.(pdf|png|jpe?g)$/i.test(file.name);
-}
 
 function canvasForViewport(viewport) {
   const canvas = document.createElement('canvas');
@@ -45,7 +37,7 @@ async function getPdfPages(file) {
         .join('\n')
         .trim();
       if (embeddedText) {
-        pages.push({ pageNumber, text: embeddedText });
+        pages.push({ pageNumber, text: embeddedText, source: 'pdf-text', confidence: 100 });
         continue;
       }
 
@@ -61,12 +53,7 @@ async function getPdfPages(file) {
 }
 
 export async function extractDocumentText(file, { onProgress = () => {} } = {}) {
-  if (!file || !isSupportedFile(file)) {
-    throw new Error('Choose a PDF, PNG, or JPEG fictional sample policy document.');
-  }
-  if (file.size > MAX_FILE_BYTES) {
-    throw new Error('The local checker supports files up to 10 MB.');
-  }
+  validateDocumentFile(file);
 
   const pages = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
     ? await getPdfPages(file)
@@ -87,7 +74,15 @@ export async function extractDocumentText(file, { onProgress = () => {} } = {}) 
   try {
     for (const page of imagePages) {
       const { data } = await worker.recognize(page.image);
-      page.text = data.text;
+      page.text = data.text ?? '';
+      page.source = 'ocr';
+      page.confidence = typeof data.confidence === 'number' ? data.confidence : null;
+      page.lines = Array.isArray(data.lines)
+        ? data.lines.map((line) => ({
+          text: String(line.text ?? '').trim(),
+          confidence: typeof line.confidence === 'number' ? line.confidence : page.confidence,
+        }))
+        : [];
       delete page.image;
     }
   } finally {

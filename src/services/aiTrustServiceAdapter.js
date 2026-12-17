@@ -1,4 +1,4 @@
-import { answerFromEvidence } from '../ai/answerEngine.js';
+import { answerFromEvidence, isSimpleClosing, isSimpleGreeting } from '../ai/answerEngine.js';
 import { officialKnowledgeBase } from '../ai/knowledgeBase.js';
 import { sanitizeCalculationContext } from '../ai/retriever.js';
 
@@ -14,10 +14,10 @@ async function askPlanChatbot({
   if (!trimmed || trimmed.length > MAX_CHAT_MESSAGE_LENGTH) {
     throw new Error(`Enter a question up to ${MAX_CHAT_MESSAGE_LENGTH} characters.`);
   }
-  const safeCalculationContext = sanitizeCalculationContext(calculationContext);
   const safeSelectedProductId = officialKnowledgeBase.products.some(
     (product) => product.product_id === selectedProductId,
   ) ? selectedProductId : null;
+  const safeCalculationContext = sanitizeCalculationContext(calculationContext, safeSelectedProductId);
   const safeExplanationMode = ['beginner', 'experienced'].includes(explanationMode)
     ? explanationMode
     : undefined;
@@ -27,16 +27,16 @@ async function askPlanChatbot({
       message: trimmed,
       selectedProductId: safeSelectedProductId,
       calculationContext: safeCalculationContext,
+      explanationMode: safeExplanationMode,
       knowledgeBase: officialKnowledgeBase,
     }),
     mode: 'grounded-fallback',
     ...(notice ? { notice } : {}),
   });
 
-  const baseUrl = import.meta.env.VITE_API_BASE_URL;
-  if (!baseUrl) {
-    return fallback('Gemini/API is not configured; answered using deterministic project data.');
-  }
+  if (isSimpleGreeting(trimmed) || isSimpleClosing(trimmed)) return fallback();
+
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
 
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, '')}/ai/chat`, {
@@ -54,13 +54,31 @@ async function askPlanChatbot({
     if (typeof payload?.answer !== 'string' || !Array.isArray(payload.citations)) {
       throw new Error('Assistant API returned an invalid response.');
     }
-    return payload;
-  } catch {
-    return fallback('Assistant API unavailable; answered locally from the supplied project data.');
+    return {
+      ...payload,
+      mode: payload.mode ?? 'grounded-fallback',
+    };
+  } catch (requestError) {
+    return fallback('I answered from the sample information saved in this app. Some details may not be available.');
   }
 }
 
-async function runClaimsTrustCheck({ fields, file, onProgress }) {
+function normalizeClaimsTrustInput(input) {
+  if (typeof FormData !== 'undefined' && input instanceof FormData) {
+    const file = input.get('document') ?? input.get('file') ?? null;
+    const fields = {};
+    for (const [key, value] of input.entries()) {
+      if (key !== 'document' && key !== 'file' && typeof value === 'string') {
+        fields[key] = value;
+      }
+    }
+    return { fields, file, onProgress: undefined };
+  }
+  return input ?? {};
+}
+
+async function runClaimsTrustCheck(input) {
+  const { fields, file, onProgress } = normalizeClaimsTrustInput(input);
   if (!file) throw new Error('Choose a fictional sample policy document.');
   const [
     { extractDocumentText },
@@ -74,7 +92,7 @@ async function runClaimsTrustCheck({ fields, file, onProgress }) {
   const pages = await extractDocumentText(file, { onProgress });
   const extracted = extractPolicyFields(pages);
   return {
-    ...buildClaimsTrustReport(comparePolicyFields(fields, extracted)),
+    ...buildClaimsTrustReport(comparePolicyFields(fields, extracted), { pages }),
     pages,
   };
 }
